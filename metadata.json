@@ -1,0 +1,6 @@
+{
+  "name": "Amway Body Transformation Challenge",
+  "description": "8-Week InBody Dial body composition challenge system with multi-tab dashboard, automatic scoring, leaderboards, 5 award categories, habit tracking, and Google Sheets export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
