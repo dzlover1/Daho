@@ -28,6 +28,7 @@ export const ParticipantModal: React.FC<ParticipantModalProps> = ({
   const [startingVisceralFat, setStartingVisceralFat] = useState(7);
   const [goal, setGoal] = useState<ChallengeGoal>('Fat Loss');
   const [notes, setNotes] = useState('Nutrilite Protein + Daily Steps');
+  const [uplinePlatinum, setUplinePlatinum] = useState('');
 
   useEffect(() => {
     if (participantToEdit) {
@@ -42,6 +43,7 @@ export const ParticipantModal: React.FC<ParticipantModalProps> = ({
       setStartingVisceralFat(participantToEdit.startingVisceralFat);
       setGoal(participantToEdit.goal);
       setNotes(participantToEdit.notes || '');
+      setUplinePlatinum(participantToEdit.uplinePlatinum || '');
     } else {
       setId(`AM${String(existingCount + 1).padStart(3, '0')}`);
       setName('');
@@ -54,6 +56,7 @@ export const ParticipantModal: React.FC<ParticipantModalProps> = ({
       setStartingVisceralFat(7);
       setGoal('Fat Loss');
       setNotes('Nutrilite Protein + Daily Steps');
+      setUplinePlatinum('');
     }
   }, [participantToEdit, existingCount, isOpen]);
 
@@ -75,6 +78,9 @@ export const ParticipantModal: React.FC<ParticipantModalProps> = ({
       startingVisceralFat: Number(startingVisceralFat),
       goal,
       notes,
+      uplinePlatinum,
+      active: true,
+      avatarColor: participantToEdit?.avatarColor || `bg-slate-700`
     });
 
     onClose();
@@ -123,6 +129,17 @@ export const ParticipantModal: React.FC<ParticipantModalProps> = ({
                 className="w-full bg-white text-slate-900 rounded-lg p-2 border border-slate-200 shadow-xs"
               />
             </div>
+          </div>
+          
+          <div>
+            <label className="text-slate-600 font-medium block mb-1">Upline Platinum</label>
+            <input
+              type="text"
+              placeholder="e.g. John Smith"
+              value={uplinePlatinum}
+              onChange={(e) => setUplinePlatinum(e.target.value)}
+              className="w-full bg-white text-slate-900 rounded-lg p-2 border border-slate-200 shadow-xs"
+            />
           </div>
 
           <div className="grid grid-cols-3 gap-3">

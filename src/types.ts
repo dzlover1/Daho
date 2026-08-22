@@ -14,6 +14,7 @@ export interface Participant {
   goal: ChallengeGoal;
   avatarColor?: string;
   notes?: string;
+  uplinePlatinum?: string;
   active: boolean;
 }
 

@@ -54,6 +54,7 @@ export const RegistrationTab: React.FC<RegistrationTabProps> = ({
       StartMuscleKg: p.startingMuscle,
       StartVisceralFat: p.startingVisceralFat,
       Goal: p.goal,
+      UplinePlatinum: p.uplinePlatinum || '',
       Notes: p.notes || '',
     }));
     downloadSheetAsCSV(csvData, 'Amway_Participant_Registration_Directory');
@@ -202,6 +203,7 @@ export const RegistrationTab: React.FC<RegistrationTabProps> = ({
                 <th className="py-3 px-3 text-right">Start SMM</th>
                 <th className="py-3 px-3 text-center">Start Visceral</th>
                 <th className="py-3 px-3">Primary Goal</th>
+                <th className="py-3 px-3">Upline Platinum</th>
                 <th className="py-3 px-3">Notes / Plan</th>
                 <th className="py-3 px-3 text-center">Actions</th>
               </tr>
@@ -245,6 +247,9 @@ export const RegistrationTab: React.FC<RegistrationTabProps> = ({
                     }`}>
                       {p.goal}
                     </span>
+                  </td>
+                  <td className="py-3 px-3 text-slate-700 font-medium">
+                    {p.uplinePlatinum || '—'}
                   </td>
                   <td className="py-3 px-3 text-slate-500 text-[11px] max-w-xs truncate">
                     {p.notes || '—'}
