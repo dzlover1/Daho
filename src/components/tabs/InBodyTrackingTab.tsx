@@ -9,7 +9,8 @@ import {
   TrendingDown, 
   TrendingUp, 
   Zap,
-  Info
+  Info,
+  Trash2
 } from 'lucide-react';
 import { InBodyRecord, Participant } from '../../types';
 import { downloadSheetAsCSV } from '../../utils/excelExporter';
@@ -19,6 +20,7 @@ interface InBodyTrackingTabProps {
   participants: Participant[];
   currentWeek: number;
   onAddInBodyRecord: (record: Partial<InBodyRecord>) => void;
+  onDeleteInBodyRecord: (id: string) => void;
   onOpenNewScanModal: () => void;
 }
 
@@ -27,6 +29,7 @@ export const InBodyTrackingTab: React.FC<InBodyTrackingTabProps> = ({
   participants,
   currentWeek,
   onOpenNewScanModal,
+  onDeleteInBodyRecord,
 }) => {
   const [selectedParticipantId, setSelectedParticipantId] = useState<string>('All');
   const [selectedWeek, setSelectedWeek] = useState<string>('All');
@@ -184,6 +187,7 @@ export const InBodyTrackingTab: React.FC<InBodyTrackingTabProps> = ({
                 <th className="py-3 px-3 text-center">InBody Score</th>
                 <th className="py-3 px-3 text-center">Standard Protocol</th>
                 <th className="py-3 px-3">Scan Notes</th>
+                <th className="py-3 px-3 text-center">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-mono text-[13px]">
@@ -258,6 +262,15 @@ export const InBodyTrackingTab: React.FC<InBodyTrackingTabProps> = ({
                     </td>
                     <td className="py-3 px-3 text-slate-500 font-sans text-xs max-w-xs truncate">
                       {r.notes || '—'}
+                    </td>
+                    <td className="py-3 px-3 text-center">
+                      <button
+                        onClick={() => onDeleteInBodyRecord(r.id)}
+                        className="p-1 text-rose-500 hover:text-rose-700 transition cursor-pointer"
+                        title="Delete Scan Record"
+                      >
+                        <Trash2 className="w-4 h-4 mx-auto" />
+                      </button>
                     </td>
                   </tr>
                 );

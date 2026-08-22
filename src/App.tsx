@@ -135,31 +135,37 @@ export default function App() {
   };
 
   const handleDeleteParticipant = async (id: string) => {
-    if (confirm(`Remove participant ${id}? All related scan and habit logs will be preserved.`)) {
-      await deleteFromDb('participants', id);
-    }
+    await deleteFromDb('participants', id);
+    
+    const inBodyToDelete = inBodyRecords.filter(r => r.participantId === id);
+    for (const doc of inBodyToDelete) await deleteFromDb('inBodyRecords', doc.id);
+    
+    const habitsToDelete = habitRecords.filter(r => r.participantId === id);
+    for (const doc of habitsToDelete) await deleteFromDb('habitRecords', doc.id);
+    
+    const exercisesToDelete = exerciseRecords.filter(r => r.participantId === id);
+    for (const doc of exercisesToDelete) await deleteFromDb('exerciseRecords', doc.id);
+    
+    const nutritionToDelete = nutritionRecords.filter(r => r.participantId === id);
+    for (const doc of nutritionToDelete) await deleteFromDb('nutritionRecords', doc.id);
   };
 
   const handleEmptyParticipants = async () => {
-    if (confirm('Are you sure you want to remove ALL participants? This cannot be undone.')) {
-      await emptyCollection('participants');
-      await emptyCollection('inBodyRecords');
-      await emptyCollection('habitRecords');
-      await emptyCollection('exerciseRecords');
-      await emptyCollection('nutritionRecords');
-    }
+    await emptyCollection('participants');
+    await emptyCollection('inBodyRecords');
+    await emptyCollection('habitRecords');
+    await emptyCollection('exerciseRecords');
+    await emptyCollection('nutritionRecords');
   };
 
   const handleResetToBaseline = async () => {
-    if (confirm('Are you sure you want to delete all 8-week data and keep only Day 0 (baseline) InBody scans?')) {
-      const docsToDelete = inBodyRecords.filter(r => r.week !== 0);
-      for (const d of docsToDelete) {
-        await deleteFromDb('inBodyRecords', d.id);
-      }
-      await emptyCollection('habitRecords');
-      await emptyCollection('exerciseRecords');
-      await emptyCollection('nutritionRecords');
+    const docsToDelete = inBodyRecords.filter(r => r.week !== 0);
+    for (const d of docsToDelete) {
+      await deleteFromDb('inBodyRecords', d.id);
     }
+    await emptyCollection('habitRecords');
+    await emptyCollection('exerciseRecords');
+    await emptyCollection('nutritionRecords');
   };
 
   const handleEditParticipant = (p: Participant) => {
@@ -170,6 +176,10 @@ export default function App() {
   // Handlers for InBody Records
   const handleSaveInBodyRecord = async (record: InBodyRecord) => {
     await saveToDb('inBodyRecords', record);
+  };
+
+  const handleDeleteInBodyRecord = async (id: string) => {
+    await deleteFromDb('inBodyRecords', id);
   };
 
   // Handlers for Daily Habits
@@ -236,15 +246,13 @@ export default function App() {
   };
 
   const handleResetDataToDefaults = async () => {
-    if (confirm('Reset all challenge data to the official Amway Body Transformation demonstration dataset?')) {
-      await emptyCollection('participants');
-      await emptyCollection('inBodyRecords');
-      await emptyCollection('habitRecords');
-      await emptyCollection('exerciseRecords');
-      await emptyCollection('nutritionRecords');
-      await seedDatabaseIfEmpty();
-      setCurrentWeek(4);
-    }
+    await emptyCollection('participants');
+    await emptyCollection('inBodyRecords');
+    await emptyCollection('habitRecords');
+    await emptyCollection('exerciseRecords');
+    await emptyCollection('nutritionRecords');
+    await seedDatabaseIfEmpty();
+    setCurrentWeek(4);
   };
 
   if (!isDataLoaded) {
@@ -306,6 +314,7 @@ export default function App() {
             participants={participants}
             currentWeek={currentWeek}
             onAddInBodyRecord={handleSaveInBodyRecord}
+            onDeleteInBodyRecord={handleDeleteInBodyRecord}
             onOpenNewScanModal={() => setIsInBodyScanModalOpen(true)}
           />
         )}
