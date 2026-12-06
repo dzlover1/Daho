@@ -125,34 +125,37 @@ export interface ParticipantScoreSummary {
   currentFatMass: number;
   deltaFatMass: number;
 
-  // 100-Point System Breakdown
-  inBodyImprovementPoints: number; // max 30
-  nutritionHabitPoints: number;    // max 25
-  exercisePoints: number;          // max 20
-  waterPoints: number;             // max 10
-  dailyConsistencyPoints: number;  // max 10
-  weeklyCheckInPoints: number;     // max 5
-  totalWeekPoints: number;         // sum (max 100)
+  startBMI: number;
+  currentBMI: number;
+  deltaBMI: number;
+  bmiNormalizationGain: number; // positive = moved closer to or into healthy range (18.5-24.9)
+  bmiHealthyStatus: 'Normalized' | 'Healthy Range' | 'Improved' | 'Maintained' | 'Away from Range';
 
-  // 4-Pillar Transformation Score (0-100)
-  bodyCompScore: number;    // 40% weight
-  habitsScore: number;      // 30% weight
-  exerciseScore: number;    // 20% weight
-  consistencyScore: number; // 10% weight
-  transformationScore: number; // 40% BC + 30% H + 20% E + 10% C
+  // Official InBody-Only Guidelines & Scoring Criteria (100% InBody Dial)
+  bodyFatLossPercent: number;         // Main Criterion: startBodyFat - currentBodyFat (positive = loss)
+  bodyFatRelativeLossPercent: number; // Relative % drop from baseline body fat
+  bodyFatLossScore: number;           // Max 60 (Main Criterion)
+  muscleMassScore: number;            // Max 15 (Supporting: increases or maintenance)
+  visceralFatScore: number;           // Max 10 (Supporting: reductions ideal)
+  weightContextScore: number;         // Max 7.5 (Supporting: weight in context with BF & SMM)
+  bmiNormalizationScore: number;      // Max 7.5 (Supporting: normalization toward 18.5-24.9)
+  supportingCriteriaScore: number;    // Max 40 (sum of 4 Supporting Criteria)
+  inBodyTotalScore: number;           // Max 100 (Main + Supporting InBody Score)
 
   rank: number;
   improvementPercentage: number;
-  checkInCount: number; // out of current weeks
-  consistencyRate: number; // %
+  inBodyScansCompleted: number;
+  hasBaselineAndFinal: boolean;
+  maxWeeksCompleted?: number;
+  hasCompleted8Weeks?: boolean;
 }
 
 export type AwardType = 
-  | 'body_transformation_champion' // Best overall composite
-  | 'muscle_champion'              // Greatest muscle gain/preservation
-  | 'fat_loss_champion'            // Greatest body fat % drop
-  | 'consistency_champion'         // 100% check-ins + top habit completion
-  | 'most_improved';               // Best handicap improvement relative to baseline
+  | 'body_transformation_champion' // Main Criterion Winner: Highest Body Fat Loss (%)
+  | 'muscle_champion'              // Greatest skeletal muscle gain/preservation
+  | 'fat_loss_champion'            // Greatest relative BF% & fat mass drop
+  | 'visceral_bmi_champion'        // Best visceral fat reduction & BMI normalization
+  | 'most_improved';               // Best balanced supporting InBody recomposition
 
 export interface AwardWinner {
   award: AwardType;

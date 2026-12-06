@@ -40,10 +40,14 @@ export function exportChallengeToExcel(
     'Start Visceral': s.startVisceralFat,
     'Current Visceral': s.currentVisceralFat,
     'Δ Visceral': s.deltaVisceralFat > 0 ? `+${s.deltaVisceralFat}` : `${s.deltaVisceralFat}`,
-    'Week Points (/100)': s.totalWeekPoints,
-    'Transformation Score': s.transformationScore,
-    'Improvement %': `+${s.improvementPercentage}%`,
-    'Consistency %': `${s.consistencyRate}%`,
+    'Start BMI': s.startBMI,
+    'Current BMI': s.currentBMI,
+    'Δ BMI': s.deltaBMI > 0 ? `+${s.deltaBMI}` : `${s.deltaBMI}`,
+    'BMI Status': s.bmiHealthyStatus,
+    'BF% Loss (Main Criterion)': `${s.bodyFatLossPercent}%`,
+    'Supporting Score (/40)': s.supportingCriteriaScore,
+    'InBody Score (/100)': s.inBodyTotalScore,
+    '8-Wk Qualified': s.hasCompleted8Weeks ? 'YES' : 'NO',
   }));
   const wsDashboard = XLSX.utils.json_to_sheet(dashboardData);
   XLSX.utils.book_append_sheet(wb, wsDashboard, '1-DASHBOARD');
@@ -60,7 +64,8 @@ export function exportChallengeToExcel(
     'Starting Skeletal Muscle (kg)': p.startingMuscle,
     'Starting Visceral Fat': p.startingVisceralFat,
     'Primary Goal': p.goal,
-    'Status': p.active ? 'Active' : 'Inactive',
+    'Upline Platinum': p.uplinePlatinum || '',
+    'Status': p.active !== false ? 'Active' : 'Inactive',
     'Notes': p.notes || '',
   }));
   const wsReg = XLSX.utils.json_to_sheet(regData);
@@ -166,22 +171,27 @@ export function exportChallengeToExcel(
   const wsNut = XLSX.utils.json_to_sheet(nutData);
   XLSX.utils.book_append_sheet(wb, wsNut, '6-NUTRITION_TRACKER');
 
-  // Tab 7: 🏆 POINTS & LEADERBOARD
+  // Tab 7: 🏆 INBODY OFFICIAL RANKING & LEADERBOARD
   const leadData = summaries.map(s => ({
     'Rank': s.rank,
     'Participant': s.participantName,
     'ID': s.participantId,
-    'InBody Improvement (Max 30)': s.inBodyImprovementPoints,
-    'Nutrition Habits (Max 25)': s.nutritionHabitPoints,
-    'Exercise Points (Max 20)': s.exercisePoints,
-    'Water Hydration (Max 10)': s.waterPoints,
-    'Daily Consistency (Max 10)': s.dailyConsistencyPoints,
-    'Weekly Check-In (Max 5)': s.weeklyCheckInPoints,
-    'Total Week Points (/100)': s.totalWeekPoints,
-    'Transformation Score (40/30/20/10)': s.transformationScore,
+    '8-Wk Qualified': s.hasCompleted8Weeks ? 'YES' : 'NO',
+    'Body Fat Loss % (Main)': `${s.bodyFatLossPercent}%`,
+    'BF Loss Score (Max 60)': s.bodyFatLossScore,
+    'Δ Muscle (kg)': s.deltaMuscle > 0 ? `+${s.deltaMuscle}` : `${s.deltaMuscle}`,
+    'Muscle Score (Max 15)': s.muscleMassScore,
+    'Δ Visceral Fat': s.deltaVisceralFat > 0 ? `+${s.deltaVisceralFat}` : `${s.deltaVisceralFat}`,
+    'Visceral Score (Max 10)': s.visceralFatScore,
+    'Δ Weight (kg)': s.deltaWeight > 0 ? `+${s.deltaWeight}` : `${s.deltaWeight}`,
+    'Weight Context Score (Max 7.5)': s.weightContextScore,
+    'BMI (Start → Curr)': `${s.startBMI} → ${s.currentBMI}`,
+    'BMI Score (Max 7.5)': s.bmiNormalizationScore,
+    'Supporting Total (/40)': s.supportingCriteriaScore,
+    'InBody Score (/100)': s.inBodyTotalScore,
   }));
   const wsLeader = XLSX.utils.json_to_sheet(leadData);
-  XLSX.utils.book_append_sheet(wb, wsLeader, '7-POINTS_LEADERBOARD');
+  XLSX.utils.book_append_sheet(wb, wsLeader, '7-INBODY_LEADERBOARD');
 
   // Tab 8: 📈 AWARDS & METRICS SUMMARY
   const awardData = awards.map(a => ({

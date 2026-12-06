@@ -42,25 +42,39 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedGoal, setSelectedGoal] = useState<string>('All');
-  const [sortBy, setSortBy] = useState<'transformationScore' | 'deltaBodyFat' | 'deltaMuscle' | 'totalWeekPoints'>('transformationScore');
+  const [sortBy, setSortBy] = useState<'officialRank' | 'inBodyTotalScore' | 'deltaMuscle' | 'deltaVisceralFat' | 'bmiNormalization'>('officialRank');
+  const [filterOnly8Weeks, setFilterOnly8Weeks] = useState<boolean>(true);
 
-  // Aggregated KPIs
-  const totalParticipants = summaries.length;
-  const avgFatLoss = summaries.length > 0
-    ? (summaries.reduce((acc, s) => acc + s.deltaBodyFat, 0) / totalParticipants).toFixed(1)
-    : '0.0';
-  const avgMuscleChange = summaries.length > 0
-    ? (summaries.reduce((acc, s) => acc + s.deltaMuscle, 0) / totalParticipants).toFixed(1)
-    : '0.0';
-  const avgVisceralChange = summaries.length > 0
-    ? (summaries.reduce((acc, s) => acc + s.deltaVisceralFat, 0) / totalParticipants).toFixed(1)
-    : '0.0';
-  const avgConsistency = summaries.length > 0
-    ? Math.round(summaries.reduce((acc, s) => acc + s.consistencyRate, 0) / totalParticipants)
-    : 100;
+  // Filter summaries if user chooses to view only 8-week finishers
+  const activeSummaries = React.useMemo(() => {
+    let list = [...summaries];
+    if (filterOnly8Weeks) {
+      list = list.filter((s) => s.hasCompleted8Weeks);
+      // Rank stays strictly by Official Main Criterion: Highest Body Fat Loss (%)
+      list = list.map((s, idx) => ({ ...s, rank: idx + 1 }));
+    }
+    return list;
+  }, [summaries, filterOnly8Weeks]);
 
-  // Filter and sort
-  const filteredSummaries = summaries
+  const total8WeekFinishers = summaries.filter((s) => s.hasCompleted8Weeks).length;
+
+  // Aggregated KPIs based on active view
+  const totalParticipants = activeSummaries.length;
+  const avgFatLoss = activeSummaries.length > 0
+    ? (activeSummaries.reduce((acc, s) => acc + s.deltaBodyFat, 0) / totalParticipants).toFixed(1)
+    : '0.0';
+  const avgMuscleChange = activeSummaries.length > 0
+    ? (activeSummaries.reduce((acc, s) => acc + s.deltaMuscle, 0) / totalParticipants).toFixed(1)
+    : '0.0';
+  const avgVisceralChange = activeSummaries.length > 0
+    ? (activeSummaries.reduce((acc, s) => acc + s.deltaVisceralFat, 0) / totalParticipants).toFixed(1)
+    : '0.0';
+  const avgBmiChange = activeSummaries.length > 0
+    ? (activeSummaries.reduce((acc, s) => acc + s.deltaBMI, 0) / totalParticipants).toFixed(1)
+    : '0.0';
+
+  // Filter and sort for the table
+  const filteredSummaries = activeSummaries
     .filter((s) => {
       const matchesSearch = s.participantName.toLowerCase().includes(searchTerm.toLowerCase()) ||
         s.participantId.toLowerCase().includes(searchTerm.toLowerCase());
@@ -68,10 +82,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       return matchesSearch && matchesGoal;
     })
     .sort((a, b) => {
-      if (sortBy === 'transformationScore') return b.transformationScore - a.transformationScore;
-      if (sortBy === 'deltaBodyFat') return a.deltaBodyFat - b.deltaBodyFat; // biggest reduction first
+      if (sortBy === 'officialRank') return a.rank - b.rank; // Highest Body Fat Loss (%) first
+      if (sortBy === 'inBodyTotalScore') return b.inBodyTotalScore - a.inBodyTotalScore;
       if (sortBy === 'deltaMuscle') return b.deltaMuscle - a.deltaMuscle; // biggest gain first
-      if (sortBy === 'totalWeekPoints') return b.totalWeekPoints - a.totalWeekPoints;
+      if (sortBy === 'deltaVisceralFat') return a.deltaVisceralFat - b.deltaVisceralFat; // biggest drop first
+      if (sortBy === 'bmiNormalization') return b.bmiNormalizationGain - a.bmiNormalizationGain;
       return 0;
     });
 
@@ -81,23 +96,27 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       ID: s.participantId,
       Name: s.participantName,
       Goal: s.goal,
+      Qualified8Weeks: s.hasCompleted8Weeks ? 'YES' : 'NO',
       StartWeight: s.startWeight,
       CurrentWeight: s.currentWeight,
       DeltaWeight: s.deltaWeight,
       StartBF: `${s.startBodyFat}%`,
       CurrentBF: `${s.currentBodyFat}%`,
-      DeltaBF: `${s.deltaBodyFat}%`,
+      BodyFatLossPercent: `${s.bodyFatLossPercent}%`,
       StartMuscle: s.startMuscle,
       CurrentMuscle: s.currentMuscle,
       DeltaMuscle: s.deltaMuscle,
       StartVisceral: s.startVisceralFat,
       CurrentVisceral: s.currentVisceralFat,
       DeltaVisceral: s.deltaVisceralFat,
-      WeekScore: s.totalWeekPoints,
-      TransformationScore: s.transformationScore,
-      Consistency: `${s.consistencyRate}%`,
+      StartBMI: s.startBMI,
+      CurrentBMI: s.currentBMI,
+      DeltaBMI: s.deltaBMI,
+      BMIStatus: s.bmiHealthyStatus,
+      SupportingScore: s.supportingCriteriaScore,
+      InBodyScore: s.inBodyTotalScore,
     }));
-    downloadSheetAsCSV(csvData, `Amway_Challenge_Dashboard_Week${currentWeek}`);
+    downloadSheetAsCSV(csvData, `Amway_Challenge_InBody_Dashboard_Week${currentWeek}`);
   };
 
   return (
@@ -108,15 +127,15 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           <div className="flex items-center gap-2">
             <span className="text-[10px] font-bold text-teal-400 uppercase tracking-widest px-2 py-0.5 bg-teal-950/60 rounded border border-teal-700/50 flex items-center gap-1.5">
               <Zap className="w-3 h-3 text-teal-400" />
-              InBody Dial 8-Week Protocol
+              Official InBody Dial 8-Week Protocol
             </span>
             <span className="text-xs text-teal-200/80 font-medium">Phase: Week {currentWeek} of 8</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-            Leader's Control Center & Transformation Matrix
+            Official InBody Winners & Transformation Matrix
           </h2>
           <p className="text-xs sm:text-sm text-teal-100/90 leading-relaxed">
-            Evaluated on true body recomposition across <strong>4 Pillars</strong>: Body Composition (40%), Daily Habits (30%), Exercise (20%), and Weekly Consistency (10%).
+            Rankings determined <strong>strictly by InBody Dial measurements</strong> — Main Criterion: <strong>Highest Body Fat Loss (%)</strong>, evaluated alongside Muscle Mass, Visceral Fat, Body Weight, and BMI normalization (no other points included).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -183,31 +202,60 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
 
         <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col justify-between">
           <div className="flex items-center justify-between text-slate-500 text-[10px] font-bold uppercase tracking-wider">
-            <span>Check-In Rate</span>
+            <span>Avg BMI Δ</span>
             <Calendar className="w-4 h-4 text-indigo-500" />
           </div>
-          <div className="text-2xl font-bold text-indigo-600 mt-2">{avgConsistency}%</div>
-          <div className="text-[10px] text-slate-500 mt-1 font-medium">Sunday AM InBody scans</div>
+          <div className="text-2xl font-bold text-indigo-600 mt-2">
+            {Number(avgBmiChange) > 0 ? `+${avgBmiChange}` : avgBmiChange}
+          </div>
+          <div className="text-[10px] text-slate-500 mt-1 font-medium">Healthy range: 18.5–24.9</div>
         </div>
       </div>
 
       {/* Top 3 Transformation Leaders Podium */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-2 mb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3 mb-4">
           <div className="flex items-center gap-2">
             <span className="w-1.5 h-4 bg-teal-500 rounded-full" />
             <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2">
               <Trophy className="w-4 h-4 text-amber-500" />
-              Transformation Leaders Podium (Week {currentWeek})
+              Transformation Leaders Podium {filterOnly8Weeks ? '(8-Week Completers)' : `(Week ${currentWeek})`}
             </h3>
           </div>
-          <span className="text-[10px] text-slate-500 uppercase font-semibold">
-            Formula: 40% Body Comp + 30% Habits + 20% Exercise + 10% Consistency
-          </span>
+
+          <div className="flex items-center gap-2">
+            {/* Toggle */}
+            <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200 text-xs">
+              <button
+                onClick={() => setFilterOnly8Weeks(false)}
+                className={`px-2.5 py-1 rounded font-semibold transition cursor-pointer text-[11px] ${
+                  !filterOnly8Weeks
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                All ({summaries.length})
+              </button>
+              <button
+                onClick={() => setFilterOnly8Weeks(true)}
+                className={`px-2.5 py-1 rounded font-semibold transition cursor-pointer text-[11px] flex items-center gap-1 ${
+                  filterOnly8Weeks
+                    ? 'bg-teal-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <CheckCircle2 className="w-3 h-3 text-emerald-300" />
+                <span>8-Wk Finishers ({total8WeekFinishers})</span>
+              </button>
+            </div>
+            <span className="text-[10px] text-slate-400 uppercase font-semibold hidden md:inline">
+              Main: Highest Body Fat Loss (%)
+            </span>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {summaries.slice(0, 3).map((leader, idx) => {
+          {activeSummaries.slice(0, 3).map((leader, idx) => {
             const medal = idx === 0 ? '🥇 1st Place' : idx === 1 ? '🥈 2nd Place' : '🥉 3rd Place';
             const cardBg = idx === 0 
               ? 'border-teal-500 bg-teal-50/40 shadow-sm' 
@@ -228,17 +276,15 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                       <p className="text-xs text-slate-500 font-medium">{leader.goal}</p>
                     </div>
                     <div className="text-right">
-                      <div className="text-xl font-black text-teal-700">{leader.transformationScore}</div>
-                      <div className="text-[9px] uppercase font-bold text-slate-400">Score</div>
+                      <div className="text-xl font-black text-rose-600">
+                        {leader.bodyFatLossPercent > 0 ? `-${leader.bodyFatLossPercent}%` : `+${Math.abs(leader.bodyFatLossPercent)}%`}
+                      </div>
+                      <div className="text-[9px] uppercase font-bold text-slate-400">Body Fat Loss</div>
                     </div>
                   </div>
                 </div>
 
                 <div className="mt-4 pt-3 border-t border-slate-200/60 grid grid-cols-3 gap-2 text-center">
-                  <div className="bg-white rounded-lg p-1.5 border border-slate-200 shadow-xs">
-                    <div className="text-[9px] text-slate-400 uppercase font-bold">Δ Body Fat</div>
-                    <div className="text-xs font-bold text-rose-600">{leader.deltaBodyFat}%</div>
-                  </div>
                   <div className="bg-white rounded-lg p-1.5 border border-slate-200 shadow-xs">
                     <div className="text-[9px] text-slate-400 uppercase font-bold">Δ Muscle</div>
                     <div className="text-xs font-bold text-teal-700">
@@ -246,8 +292,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                     </div>
                   </div>
                   <div className="bg-white rounded-lg p-1.5 border border-slate-200 shadow-xs">
-                    <div className="text-[9px] text-slate-400 uppercase font-bold">Week Pts</div>
-                    <div className="text-xs font-bold text-slate-800">{leader.totalWeekPoints}/100</div>
+                    <div className="text-[9px] text-slate-400 uppercase font-bold">Visceral Δ</div>
+                    <div className="text-xs font-bold text-amber-700">
+                      {leader.deltaVisceralFat > 0 ? `+${leader.deltaVisceralFat}` : leader.deltaVisceralFat} lvl
+                    </div>
+                  </div>
+                  <div className="bg-white rounded-lg p-1.5 border border-slate-200 shadow-xs">
+                    <div className="text-[9px] text-slate-400 uppercase font-bold">BMI</div>
+                    <div className="text-xs font-bold text-slate-800">{leader.startBMI}→{leader.currentBMI}</div>
                   </div>
                 </div>
 
@@ -308,10 +360,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 onChange={(e: any) => setSortBy(e.target.value)}
                 className="bg-slate-50 text-slate-800 font-medium rounded px-2 py-0.5 border border-slate-200 focus:outline-none cursor-pointer text-xs"
               >
-                <option value="transformationScore">Transformation Score</option>
-                <option value="deltaBodyFat">Body Fat % Reduction</option>
-                <option value="deltaMuscle">Skeletal Muscle Gain</option>
-                <option value="totalWeekPoints">100-Point Weekly Score</option>
+                <option value="officialRank">Official Rank (Highest BF% Loss)</option>
+                <option value="inBodyTotalScore">InBody Composite Score (/100)</option>
+                <option value="deltaMuscle">Muscle Mass Gain</option>
+                <option value="deltaVisceralFat">Visceral Fat Reduction</option>
+                <option value="bmiNormalization">BMI Normalization</option>
               </select>
             </div>
 
@@ -333,18 +386,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               <tr className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold tracking-wider border-b border-slate-200">
                 <th className="py-3 px-3 w-14 text-center">Rank</th>
                 <th className="py-3 px-3">Participant</th>
-                <th className="py-3 px-3 text-right">Start Wt</th>
-                <th className="py-3 px-3 text-right">Curr Wt</th>
-                <th className="py-3 px-3 text-right text-slate-900">Δ Weight</th>
-                <th className="py-3 px-3 text-right">Start BF%</th>
-                <th className="py-3 px-3 text-right">Curr BF%</th>
-                <th className="py-3 px-3 text-right text-rose-600 font-bold">Δ BF%</th>
-                <th className="py-3 px-3 text-right">Start SMM</th>
-                <th className="py-3 px-3 text-right">Curr SMM</th>
+                <th className="py-3 px-3 text-right">BF% (Start→Curr)</th>
+                <th className="py-3 px-3 text-right text-rose-600 font-bold">BF% Loss (Main)</th>
+                <th className="py-3 px-3 text-right">SMM (Start→Curr)</th>
                 <th className="py-3 px-3 text-right text-teal-700 font-bold">Δ Muscle</th>
                 <th className="py-3 px-3 text-center">Visceral Δ</th>
-                <th className="py-3 px-3 text-right text-slate-700">Week Pts</th>
-                <th className="py-3 px-3 text-right text-teal-800 font-black">Transf. Score</th>
+                <th className="py-3 px-3 text-right text-slate-900">Weight Δ</th>
+                <th className="py-3 px-3 text-center">BMI (Start→Curr)</th>
+                <th className="py-3 px-3 text-right text-teal-800 font-black">InBody Score</th>
                 <th className="py-3 px-3 text-center">Actions</th>
               </tr>
             </thead>
@@ -370,28 +419,27 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                       )}
                     </td>
                     <td className="py-3 px-3 font-sans">
-                      <div className="font-bold text-slate-900">{row.participantName}</div>
+                      <div className="flex items-center gap-1.5">
+                        <div className="font-bold text-slate-900">{row.participantName}</div>
+                        {row.hasCompleted8Weeks ? (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <CheckCircle2 className="w-2.5 h-2.5" /> 8 Wks
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
+                            {row.maxWeeksCompleted || 0}/8 Wks
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] text-slate-500 flex items-center gap-1.5 font-mono">
                         <span>{row.participantId}</span>
                         <span>•</span>
                         <span className="text-teal-700 font-medium">{row.goal}</span>
                       </div>
                     </td>
-                    <td className="py-3 px-3 text-right text-slate-500">{row.startWeight}kg</td>
-                    <td className="py-3 px-3 text-right text-slate-900 font-bold">{row.currentWeight}kg</td>
-                    <td className="py-3 px-3 text-right">
-                      <span className={`px-1.5 py-0.5 rounded text-xs font-semibold ${
-                        row.deltaWeight < 0 
-                          ? 'bg-teal-50 text-teal-700 border border-teal-200/60' 
-                          : row.deltaWeight > 0 && row.goal === 'Muscle Gain'
-                          ? 'bg-blue-50 text-blue-700 border border-blue-200/60'
-                          : 'bg-slate-100 text-slate-700'
-                      }`}>
-                        {row.deltaWeight > 0 ? `+${row.deltaWeight}` : row.deltaWeight} kg
-                      </span>
+                    <td className="py-3 px-3 text-right text-slate-600 text-xs">
+                      {row.startBodyFat}% → <strong className="text-slate-900">{row.currentBodyFat}%</strong>
                     </td>
-                    <td className="py-3 px-3 text-right text-slate-500">{row.startBodyFat}%</td>
-                    <td className="py-3 px-3 text-right text-slate-900 font-bold">{row.currentBodyFat}%</td>
                     <td className="py-3 px-3 text-right">
                       <span className={`px-1.5 py-0.5 rounded text-xs font-bold ${
                         row.deltaBodyFat < 0 
@@ -401,13 +449,14 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                         {row.deltaBodyFat > 0 ? `+${row.deltaBodyFat}%` : `${row.deltaBodyFat}%`}
                       </span>
                     </td>
-                    <td className="py-3 px-3 text-right text-slate-500">{row.startMuscle}kg</td>
-                    <td className="py-3 px-3 text-right text-slate-900 font-bold">{row.currentMuscle}kg</td>
+                    <td className="py-3 px-3 text-right text-slate-600 text-xs">
+                      {row.startMuscle} → <strong className="text-slate-900">{row.currentMuscle}kg</strong>
+                    </td>
                     <td className="py-3 px-3 text-right">
                       <span className={`px-1.5 py-0.5 rounded text-xs font-bold ${
                         row.deltaMuscle > 0 
                           ? 'bg-teal-50 text-teal-700 border border-teal-200/60' 
-                          : row.deltaMuscle >= -0.2
+                          : row.deltaMuscle >= -0.3
                           ? 'bg-slate-100 text-slate-700'
                           : 'bg-rose-50 text-rose-700'
                       }`}>
@@ -420,11 +469,24 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                         {' '}({row.deltaVisceralFat > 0 ? `+${row.deltaVisceralFat}` : row.deltaVisceralFat})
                       </span>
                     </td>
-                    <td className="py-3 px-3 text-right text-slate-800 font-semibold">
-                      {row.totalWeekPoints}<span className="text-[10px] text-slate-400 font-normal">/100</span>
+                    <td className="py-3 px-3 text-right">
+                      <div className="text-[11px] text-slate-500">{row.startWeight}→{row.currentWeight}kg</div>
+                      <span className={`px-1.5 py-0.5 rounded text-xs font-semibold ${
+                        row.deltaWeight < 0 
+                          ? 'bg-teal-50 text-teal-700 border border-teal-200/60' 
+                          : 'bg-slate-100 text-slate-700'
+                      }`}>
+                        {row.deltaWeight > 0 ? `+${row.deltaWeight}` : row.deltaWeight} kg
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 text-center">
+                      <div className="text-xs text-slate-600">
+                        {row.startBMI} → <strong className="text-slate-900">{row.currentBMI}</strong>
+                      </div>
+                      <div className="text-[10px] font-sans font-semibold text-indigo-600">{row.bmiHealthyStatus}</div>
                     </td>
                     <td className="py-3 px-3 text-right font-sans font-black text-teal-800 text-sm">
-                      {row.transformationScore}
+                      {row.inBodyTotalScore}<span className="text-[10px] text-slate-400 font-normal">/100</span>
                     </td>
                     <td className="py-3 px-3 text-center font-sans">
                       <button

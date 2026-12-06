@@ -3,17 +3,20 @@ import {
   Trophy, 
   Dumbbell, 
   Flame, 
-  CalendarCheck, 
+  Activity, 
   Rocket, 
   Sparkles, 
   FileSpreadsheet, 
   Award,
-  Zap,
-  Bot
+  Bot,
+  CheckCircle2,
+  Users,
+  Scale
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { ParticipantScoreSummary, AwardWinner } from '../../types';
 import { downloadSheetAsCSV } from '../../utils/excelExporter';
+import { compareInBodyRank, determineAwardWinners } from '../../utils/calculations';
 
 interface LeaderboardTabProps {
   summaries: ParticipantScoreSummary[];
@@ -28,6 +31,28 @@ export const LeaderboardTab: React.FC<LeaderboardTabProps> = ({
   currentWeek,
   onOpenAICoachWithParticipant,
 }) => {
+  const [filterOnly8Weeks, setFilterOnly8Weeks] = React.useState<boolean>(true);
+
+  // Filter summaries if user chooses to view only 8-week finishers
+  const displayedSummaries = React.useMemo(() => {
+    let list = [...summaries];
+    if (filterOnly8Weeks) {
+      list = list.filter((s) => s.hasCompleted8Weeks);
+      list.sort(compareInBodyRank);
+      list = list.map((s, idx) => ({ ...s, rank: idx + 1 }));
+    }
+    return list;
+  }, [summaries, filterOnly8Weeks]);
+
+  const displayedAwards = React.useMemo(() => {
+    if (filterOnly8Weeks) {
+      return determineAwardWinners(displayedSummaries);
+    }
+    return awards;
+  }, [filterOnly8Weeks, displayedSummaries, awards]);
+
+  const total8WeekFinishers = summaries.filter((s) => s.hasCompleted8Weeks).length;
+
   const triggerConfetti = () => {
     confetti({
       particleCount: 80,
@@ -41,31 +66,31 @@ export const LeaderboardTab: React.FC<LeaderboardTabProps> = ({
       case 'Trophy': return <Trophy className="w-5 h-5 text-amber-400" />;
       case 'Dumbbell': return <Dumbbell className="w-5 h-5 text-emerald-400" />;
       case 'Flame': return <Flame className="w-5 h-5 text-rose-400" />;
-      case 'CalendarCheck': return <CalendarCheck className="w-5 h-5 text-indigo-400" />;
+      case 'Activity': return <Activity className="w-5 h-5 text-indigo-400" />;
       case 'Rocket': return <Rocket className="w-5 h-5 text-purple-400" />;
       default: return <Award className="w-5 h-5 text-yellow-400" />;
     }
   };
 
   const handleExportCSV = () => {
-    const csvData = summaries.map((s) => ({
+    const csvData = displayedSummaries.map((s) => ({
       Rank: s.rank,
       ID: s.participantId,
       Name: s.participantName,
-      InBodyImprovementPointsMax30: s.inBodyImprovementPoints,
-      NutritionHabitsMax25: s.nutritionHabitPoints,
-      ExercisePointsMax20: s.exercisePoints,
-      WaterPointsMax10: s.waterPoints,
-      DailyConsistencyMax10: s.dailyConsistencyPoints,
-      WeeklyCheckInMax5: s.weeklyCheckInPoints,
-      TotalWeekPoints100: s.totalWeekPoints,
-      BodyComp40: s.bodyCompScore,
-      Habits30: s.habitsScore,
-      Exercise20: s.exerciseScore,
-      Consistency10: s.consistencyScore,
-      TransformationScore: s.transformationScore,
+      Qualified8Weeks: s.hasCompleted8Weeks ? 'YES' : 'NO',
+      StartBF: `${s.startBodyFat}%`,
+      CurrentBF: `${s.currentBodyFat}%`,
+      BodyFatLossPercentMain: `${s.bodyFatLossPercent}%`,
+      DeltaMuscleKg: s.deltaMuscle,
+      DeltaVisceralFat: s.deltaVisceralFat,
+      DeltaWeightKg: s.deltaWeight,
+      StartBMI: s.startBMI,
+      CurrentBMI: s.currentBMI,
+      BMIStatus: s.bmiHealthyStatus,
+      SupportingCriteriaScore40: s.supportingCriteriaScore,
+      InBodyTotalScore100: s.inBodyTotalScore,
     }));
-    downloadSheetAsCSV(csvData, `Amway_Challenge_Leaderboard_Week${currentWeek}`);
+    downloadSheetAsCSV(csvData, `Amway_Challenge_InBody_Leaderboard_Week${currentWeek}`);
   };
 
   return (
@@ -75,16 +100,42 @@ export const LeaderboardTab: React.FC<LeaderboardTabProps> = ({
         <div>
           <div className="flex items-center gap-2">
             <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-amber-50 text-amber-700 border border-amber-200 uppercase tracking-wider">
-              Tab 7 • Grand Leaderboard
+              Tab 7 • Official InBody Leaderboard
             </span>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900">Points & 5 Special Transformation Awards</h2>
+            <h2 className="text-base sm:text-lg font-bold text-slate-900">Official Winners & InBody Dial Rankings</h2>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Scored on 100 points/week + The 4-Pillar Transformation Score formula (40% Body Comp, 30% Habits, 20% Exercise, 10% Consistency).
+            All final rankings and winners are determined strictly using <strong>InBody Dial measurements</strong> — Main Criterion: <strong>Highest Body Fat Loss (%)</strong>, without including any other points.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* 8-Week Completers Filter Toggle */}
+          <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-lg border border-slate-200 text-xs">
+            <button
+              onClick={() => setFilterOnly8Weeks(false)}
+              className={`px-3 py-1.5 rounded-md font-semibold transition cursor-pointer flex items-center gap-1.5 ${
+                !filterOnly8Weeks
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5 text-slate-500" />
+              <span>All Challengers ({summaries.length})</span>
+            </button>
+            <button
+              onClick={() => setFilterOnly8Weeks(true)}
+              className={`px-3 py-1.5 rounded-md font-semibold transition cursor-pointer flex items-center gap-1.5 ${
+                filterOnly8Weeks
+                  ? 'bg-teal-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
+              <span>8-Week Finishers ({total8WeekFinishers})</span>
+            </button>
+          </div>
+
           <button
             onClick={triggerConfetti}
             className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-xs transition active:scale-95 cursor-pointer"
@@ -102,18 +153,37 @@ export const LeaderboardTab: React.FC<LeaderboardTabProps> = ({
         </div>
       </div>
 
+      {filterOnly8Weeks && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 flex items-center justify-between text-xs text-emerald-900">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>
+              <strong>Official 8-Week Finals Mode:</strong> Showing only the <strong>{total8WeekFinishers} qualified challengers</strong> who completed official InBody Dial weigh-ins from start to Week 8, ranked strictly by <strong>Highest Body Fat Loss (%)</strong>.
+            </span>
+          </div>
+          <button
+            onClick={() => setFilterOnly8Weeks(false)}
+            className="text-xs text-emerald-700 underline font-semibold hover:text-emerald-900 cursor-pointer ml-3 shrink-0"
+          >
+            Show All Challengers
+          </button>
+        </div>
+      )}
+
       {/* The 5 Grand Award Winner Showcase Cards */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
             <Award className="w-4 h-4 text-amber-500" />
-            The 5 Challenge Champion Categories
+            Official InBody Challenge Champions {filterOnly8Weeks ? '(8-Week Completers)' : ''}
           </h3>
-          <span className="text-xs text-slate-500">Fair evaluation beyond raw weight loss</span>
+          <span className="text-xs text-slate-500">
+            {filterOnly8Weeks ? 'Evaluated strictly from InBody Dial measurements' : 'Fair evaluation based strictly on InBody Dial'}
+          </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-          {awards.map((award) => {
+          {displayedAwards.map((award) => {
             return (
               <div
                 key={award.award}
@@ -147,42 +217,37 @@ export const LeaderboardTab: React.FC<LeaderboardTabProps> = ({
         </div>
       </div>
 
-      {/* 100-Point Model Breakdown Card */}
+      {/* Official Guidelines & Scoring Criteria Card */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
         <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-3 flex items-center gap-2">
-          <Zap className="w-4 h-4 text-teal-600" />
-          100-Points Per Week Scoring Model Architecture
+          <Scale className="w-4 h-4 text-teal-600" />
+          InBody Challenge Official Guidelines & Scoring Criteria (No Other Points Included)
         </h4>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-center text-xs">
-          <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200/80">
-            <div className="text-slate-500 font-medium text-[11px]">InBody Progress</div>
-            <div className="text-base font-bold text-teal-700 mt-0.5">30 Pts</div>
-            <div className="text-[10px] text-slate-400">BF% loss & Muscle retention</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+          <div className="bg-rose-50 rounded-lg p-3 border border-rose-200">
+            <div className="text-rose-700 font-bold text-[11px] uppercase tracking-wide">🥇 Main Criterion</div>
+            <div className="text-sm font-black text-slate-900 mt-0.5">Body Fat Loss (%)</div>
+            <div className="text-[11px] text-slate-600 mt-1">Primary deciding factor for the winner (Start BF% → Week 8 BF%).</div>
           </div>
-          <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200/80">
-            <div className="text-slate-500 font-medium text-[11px]">Nutrition Habits</div>
-            <div className="text-base font-bold text-teal-700 mt-0.5">25 Pts</div>
-            <div className="text-[10px] text-slate-400">Protein, Veggies, Zero sugar</div>
+          <div className="bg-slate-50 rounded-lg p-3 border border-slate-200/80">
+            <div className="text-teal-700 font-bold text-[11px]">🔼 Supporting • Muscle Mass</div>
+            <div className="text-sm font-bold text-slate-900 mt-0.5">Gain / Maintenance</div>
+            <div className="text-[11px] text-slate-500 mt-1">Increases or preservation of skeletal muscle rewarded.</div>
           </div>
-          <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200/80">
-            <div className="text-slate-500 font-medium text-[11px]">Exercise & Steps</div>
-            <div className="text-base font-bold text-teal-700 mt-0.5">20 Pts</div>
-            <div className="text-[10px] text-slate-400">10k steps & Strength bonus</div>
+          <div className="bg-slate-50 rounded-lg p-3 border border-slate-200/80">
+            <div className="text-amber-700 font-bold text-[11px]">🔽 Supporting • Visceral Fat</div>
+            <div className="text-sm font-bold text-slate-900 mt-0.5">Level Reduction</div>
+            <div className="text-[11px] text-slate-500 mt-1">Reductions in visceral fat level are ideal.</div>
           </div>
-          <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200/80">
-            <div className="text-slate-500 font-medium text-[11px]">Water Hydration</div>
-            <div className="text-base font-bold text-teal-700 mt-0.5">10 Pts</div>
-            <div className="text-[10px] text-slate-400">2.5L - 3.0L daily</div>
+          <div className="bg-slate-50 rounded-lg p-3 border border-slate-200/80">
+            <div className="text-slate-700 font-bold text-[11px]">🔽 Supporting • Body Weight</div>
+            <div className="text-sm font-bold text-slate-900 mt-0.5">Recomposition Context</div>
+            <div className="text-[11px] text-slate-500 mt-1">Evaluated alongside body fat and muscle changes.</div>
           </div>
-          <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200/80">
-            <div className="text-slate-500 font-medium text-[11px]">Daily Consistency</div>
-            <div className="text-base font-bold text-teal-700 mt-0.5">10 Pts</div>
-            <div className="text-[10px] text-slate-400">Habit streak retention</div>
-          </div>
-          <div className="bg-slate-50 rounded-lg p-2.5 border border-slate-200/80">
-            <div className="text-slate-500 font-medium text-[11px]">Weekly Check-In</div>
-            <div className="text-base font-bold text-teal-700 mt-0.5">5 Pts</div>
-            <div className="text-[10px] text-slate-400">Sunday AM InBody Scan</div>
+          <div className="bg-slate-50 rounded-lg p-3 border border-slate-200/80">
+            <div className="text-indigo-700 font-bold text-[11px]">🎯 Supporting • BMI</div>
+            <div className="text-sm font-bold text-slate-900 mt-0.5">Healthy Range (18.5–24.9)</div>
+            <div className="text-[11px] text-slate-500 mt-1">Normalization or improvement toward healthy BMI.</div>
           </div>
         </div>
       </div>
@@ -195,19 +260,19 @@ export const LeaderboardTab: React.FC<LeaderboardTabProps> = ({
               <tr className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold tracking-wider border-b border-slate-200">
                 <th className="py-3 px-3 w-14 text-center">Rank</th>
                 <th className="py-3 px-3">Participant</th>
-                <th className="py-3 px-3 text-right text-teal-700 font-bold">InBody (Max 30)</th>
-                <th className="py-3 px-3 text-right">Nutrition (Max 25)</th>
-                <th className="py-3 px-3 text-right">Exercise (Max 20)</th>
-                <th className="py-3 px-3 text-right">Water (Max 10)</th>
-                <th className="py-3 px-3 text-right">Consistency (Max 10)</th>
-                <th className="py-3 px-3 text-right">Check-In (Max 5)</th>
-                <th className="py-3 px-3 text-right text-slate-700 font-bold">Week Score (/100)</th>
-                <th className="py-3 px-3 text-right text-amber-700 font-bold">Transformation Score</th>
+                <th className="py-3 px-3 text-right">Body Fat % (Start → End)</th>
+                <th className="py-3 px-3 text-right text-rose-700 font-black">BF% Loss (Main)</th>
+                <th className="py-3 px-3 text-right text-teal-700 font-bold">Muscle Δ (kg)</th>
+                <th className="py-3 px-3 text-center">Visceral Δ</th>
+                <th className="py-3 px-3 text-right">Weight Δ (kg)</th>
+                <th className="py-3 px-3 text-center">BMI (Start → End)</th>
+                <th className="py-3 px-3 text-right text-slate-700 font-bold">Supporting (/40)</th>
+                <th className="py-3 px-3 text-right text-amber-700 font-bold">InBody Score (/100)</th>
                 <th className="py-3 px-3 text-center">AI Review</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-mono text-[13px]">
-              {summaries.map((s) => {
+              {displayedSummaries.map((s) => {
                 const isTop3 = s.rank <= 3;
                 return (
                   <tr
@@ -228,32 +293,62 @@ export const LeaderboardTab: React.FC<LeaderboardTabProps> = ({
                       )}
                     </td>
                     <td className="py-3 px-3 font-sans">
-                      <div className="font-bold text-slate-900">{s.participantName}</div>
+                      <div className="flex items-center gap-2">
+                        <div className="font-bold text-slate-900">{s.participantName}</div>
+                        {s.hasCompleted8Weeks ? (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <CheckCircle2 className="w-2.5 h-2.5" /> 8 Wks
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-500 border border-slate-200">
+                            {s.maxWeeksCompleted || 0}/8 Wks
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] text-slate-500 font-mono">{s.participantId} • {s.goal}</div>
                     </td>
-                    <td className="py-3 px-3 text-right text-teal-700 font-bold">
-                      {s.inBodyImprovementPoints}
+                    <td className="py-3 px-3 text-right text-slate-600 text-xs">
+                      {s.startBodyFat}% → <strong className="text-slate-900">{s.currentBodyFat}%</strong>
                     </td>
-                    <td className="py-3 px-3 text-right text-slate-700">
-                      {s.nutritionHabitPoints}
+                    <td className="py-3 px-3 text-right">
+                      <span className={`px-2 py-0.5 rounded text-xs font-black ${
+                        s.bodyFatLossPercent > 0
+                          ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}>
+                        {s.bodyFatLossPercent > 0 ? `-${s.bodyFatLossPercent}%` : `+${Math.abs(s.bodyFatLossPercent)}%`}
+                      </span>
                     </td>
-                    <td className="py-3 px-3 text-right text-slate-700">
-                      {s.exercisePoints}
+                    <td className="py-3 px-3 text-right">
+                      <span className={`px-1.5 py-0.5 rounded text-xs font-bold ${
+                        s.deltaMuscle > 0
+                          ? 'bg-teal-50 text-teal-700 border border-teal-200'
+                          : s.deltaMuscle >= -0.3
+                          ? 'bg-slate-100 text-slate-700'
+                          : 'bg-rose-50 text-rose-700'
+                      }`}>
+                        {s.deltaMuscle > 0 ? `+${s.deltaMuscle}` : s.deltaMuscle} kg
+                      </span>
                     </td>
-                    <td className="py-3 px-3 text-right text-blue-600 font-medium">
-                      {s.waterPoints}
+                    <td className="py-3 px-3 text-center text-xs text-slate-600">
+                      {s.startVisceralFat} → <strong className="text-amber-700">{s.currentVisceralFat}</strong>
+                      {' '}({s.deltaVisceralFat > 0 ? `+${s.deltaVisceralFat}` : s.deltaVisceralFat})
                     </td>
-                    <td className="py-3 px-3 text-right text-slate-700">
-                      {s.dailyConsistencyPoints}
+                    <td className="py-3 px-3 text-right text-slate-700 text-xs">
+                      <div>{s.startWeight}→{s.currentWeight}kg</div>
+                      <div className="font-bold">({s.deltaWeight > 0 ? `+${s.deltaWeight}` : s.deltaWeight}kg)</div>
                     </td>
-                    <td className="py-3 px-3 text-right text-slate-700">
-                      {s.weeklyCheckInPoints}
+                    <td className="py-3 px-3 text-center text-xs">
+                      <div className="text-slate-700">
+                        {s.startBMI} → <strong>{s.currentBMI}</strong>
+                      </div>
+                      <div className="text-[10px] font-sans font-semibold text-indigo-600">{s.bmiHealthyStatus}</div>
                     </td>
-                    <td className="py-3 px-3 text-right font-bold text-slate-900">
-                      {s.totalWeekPoints}
+                    <td className="py-3 px-3 text-right font-bold text-slate-700">
+                      {s.supportingCriteriaScore}<span className="text-[10px] text-slate-400 font-normal">/40</span>
                     </td>
                     <td className="py-3 px-3 text-right font-sans font-black text-amber-700 text-sm">
-                      {s.transformationScore}
+                      {s.inBodyTotalScore}
                     </td>
                     <td className="py-3 px-3 text-center font-sans">
                       <button

@@ -34,9 +34,9 @@ import { calculateChallengeSummaries, calculateAwardWinners } from './utils/calc
 import { exportFullChallengeWorkbook } from './utils/excelExporter';
 
 export default function App() {
-  // Navigation & Time Horizon
+  // Navigation & Time Horizon - Default to Week 8 (Finals & Awards)
   const [activeTab, setActiveTab] = useState('dashboard');
-  const [currentWeek, setCurrentWeek] = useState(4);
+  const [currentWeek, setCurrentWeek] = useState(8);
 
   // State initialization
   const [participants, setParticipants] = useState<Participant[]>([]);
@@ -370,7 +370,7 @@ export default function App() {
       {/* Footer */}
       <footer className="bg-white border-t border-slate-200 px-6 py-3.5 shrink-0 flex flex-col sm:flex-row justify-between items-center text-[10px] text-slate-400 uppercase font-bold tracking-widest gap-2">
         <div>Powered by InBody Dial & Nutrilite</div>
-        <div>Formula: 40% Body Comp + 30% Habits + 20% Exercise + 10% Consistency</div>
+        <div>Criteria: Main: Body Fat Loss (%) • Supporting: Muscle, Visceral, Weight & BMI</div>
         <div>Amway Challenge • Phase 01</div>
       </footer>
 

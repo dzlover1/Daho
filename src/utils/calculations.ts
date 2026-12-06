@@ -67,50 +67,88 @@ export function calculateInBodyHealthScore(
   return Math.max(40, Math.min(100, Math.round(score)));
 }
 
+export function distanceFromHealthyBMI(bmi: number): number {
+  if (!bmi || bmi <= 0) return 0;
+  if (bmi < 18.5) return Number((18.5 - bmi).toFixed(2));
+  if (bmi > 24.9) return Number((bmi - 24.9).toFixed(2));
+  return 0; // Healthy BMI range: 18.5 - 24.9
+}
+
+export function compareInBodyRank(a: ParticipantScoreSummary, b: ParticipantScoreSummary): number {
+  // Primary Deciding Factor: Highest Body Fat Loss (%)
+  if (b.bodyFatLossPercent !== a.bodyFatLossPercent) {
+    return b.bodyFatLossPercent - a.bodyFatLossPercent;
+  }
+  // Tie-breaker 1: Supporting Criteria InBody Score (Muscle, Visceral, Weight context, BMI)
+  if (b.supportingCriteriaScore !== a.supportingCriteriaScore) {
+    return b.supportingCriteriaScore - a.supportingCriteriaScore;
+  }
+  // Tie-breaker 2: Skeletal Muscle Mass Gain / Maintenance
+  if (b.deltaMuscle !== a.deltaMuscle) {
+    return b.deltaMuscle - a.deltaMuscle;
+  }
+  // Tie-breaker 3: Visceral Fat Reduction
+  if (a.deltaVisceralFat !== b.deltaVisceralFat) {
+    return a.deltaVisceralFat - b.deltaVisceralFat;
+  }
+  // Tie-breaker 4: BMI Normalization toward healthy range
+  return b.bmiNormalizationGain - a.bmiNormalizationGain;
+}
+
 /**
- * Calculates full participant summary scores and rankings for the challenge
+ * Calculates participant summary scores and official rankings strictly using
+ * InBody Dial measurements (no habit, nutrition, exercise, water, or check-in points).
+ *
+ * Main Criterion: Highest Body Fat Loss (%)
+ * Supporting Criteria: Muscle Mass, Visceral Fat, Body Weight context, BMI normalization
  */
 export function calculateChallengeSummaries(
   participants: Participant[],
   inBodyRecords: InBodyRecord[],
-  habitRecords: DailyHabitRecord[],
-  exerciseRecords: ExerciseRecord[],
-  nutritionRecords: NutritionRecord[],
-  currentWeek: number = 4,
-  checkIns: WeeklyCheckInSubmission[] = []
+  _habitRecords: DailyHabitRecord[] = [],
+  _exerciseRecords: ExerciseRecord[] = [],
+  _nutritionRecords: NutritionRecord[] = [],
+  currentWeek: number = 8,
+  _checkIns: WeeklyCheckInSubmission[] = []
 ): ParticipantScoreSummary[] {
   const summaries: ParticipantScoreSummary[] = participants
-    .filter(p => p.active)
+    .filter(p => p.active !== false)
     .map(p => {
       const pInBody = inBodyRecords
         .filter(r => r.participantId === p.id)
         .sort((a, b) => a.week - b.week);
 
-      const baselineRecord = pInBody.find(r => r.week === 0) || {
+      const baselineRecord = pInBody.find(r => r.week === 0);
+      const baseline = baselineRecord || {
         weight: p.startingWeight,
         bodyFatPercent: p.startingBodyFat,
         muscleMass: p.startingMuscle,
         visceralFat: p.startingVisceralFat,
+        bmi: calculateBMI(p.startingWeight, p.height),
       };
 
-      // Latest record up to current week
+      // Latest InBody record up to current week
       const latestRecord = [...pInBody]
         .reverse()
-        .find(r => r.week <= currentWeek) || baselineRecord;
+        .find(r => r.week <= currentWeek) || baseline;
 
-      const startWeight = baselineRecord.weight || p.startingWeight;
+      const startWeight = baseline.weight || p.startingWeight;
       const currentWeight = latestRecord.weight || p.startingWeight;
       const deltaWeight = Number((currentWeight - startWeight).toFixed(1));
 
-      const startBodyFat = baselineRecord.bodyFatPercent || p.startingBodyFat;
+      const startBodyFat = baseline.bodyFatPercent || p.startingBodyFat;
       const currentBodyFat = latestRecord.bodyFatPercent || p.startingBodyFat;
       const deltaBodyFat = Number((currentBodyFat - startBodyFat).toFixed(1));
+      const bodyFatLossPercent = Number((startBodyFat - currentBodyFat).toFixed(1));
+      const bodyFatRelativeLossPercent = startBodyFat > 0
+        ? Number(((bodyFatLossPercent / startBodyFat) * 100).toFixed(1))
+        : 0;
 
-      const startMuscle = baselineRecord.muscleMass || p.startingMuscle;
+      const startMuscle = baseline.muscleMass || p.startingMuscle;
       const currentMuscle = latestRecord.muscleMass || p.startingMuscle;
       const deltaMuscle = Number((currentMuscle - startMuscle).toFixed(1));
 
-      const startVisceralFat = baselineRecord.visceralFat || p.startingVisceralFat;
+      const startVisceralFat = baseline.visceralFat || p.startingVisceralFat;
       const currentVisceralFat = latestRecord.visceralFat || p.startingVisceralFat;
       const deltaVisceralFat = Number((currentVisceralFat - startVisceralFat).toFixed(1));
 
@@ -118,133 +156,97 @@ export function calculateChallengeSummaries(
       const currentFatMass = calculateBodyFatMass(currentWeight, currentBodyFat);
       const deltaFatMass = Number((currentFatMass - startFatMass).toFixed(1));
 
-      // Habits stats
-      const pHabits = habitRecords.filter(h => h.participantId === p.id);
-      const totalHabitsTracked = pHabits.length;
-      let habitScoreSum = 0;
-      let waterMetCount = 0;
-      let proteinMetCount = 0;
-      let exerciseMetCount = 0;
+      // BMI calculation & healthy range normalization (18.5 - 24.9)
+      const startBMI = p.height > 0 ? calculateBMI(startWeight, p.height) : ((baseline as InBodyRecord).bmi || 0);
+      const currentBMI = p.height > 0 ? calculateBMI(currentWeight, p.height) : ((latestRecord as InBodyRecord).bmi || 0);
+      const deltaBMI = Number((currentBMI - startBMI).toFixed(1));
+      const startBmiDist = distanceFromHealthyBMI(startBMI);
+      const currBmiDist = distanceFromHealthyBMI(currentBMI);
+      const bmiNormalizationGain = Number((startBmiDist - currBmiDist).toFixed(1));
 
-      pHabits.forEach(h => {
-        let dayScore = 0;
-        if (h.waterGoalMet) { dayScore += 1.5; waterMetCount++; }
-        if (h.proteinGoalMet) { dayScore += 2; proteinMetCount++; }
-        if (h.vegetablesFruitMet) dayScore += 1.5;
-        if (h.noSugaryDrinkMet) dayScore += 1.5;
-        if (h.exerciseMet || h.steps >= 8000) { dayScore += 2; exerciseMetCount++; }
-        if (h.sleepHours >= 7) dayScore += 1;
-        if (h.noLateSnackMet) dayScore += 0.5;
-        habitScoreSum += Math.min(10, dayScore);
-      });
-
-      const avgDailyHabitScore = totalHabitsTracked > 0 ? (habitScoreSum / totalHabitsTracked) : 7.5; // /10
-
-      // Exercise points (max 20 pts/week)
-      const pExercises = exerciseRecords.filter(e => e.participantId === p.id);
-      const avgExerciseMinutes = pExercises.length > 0
-        ? pExercises.reduce((sum, e) => sum + e.minutes, 0) / pExercises.length
-        : 35;
-      const avgSteps = pExercises.length > 0
-        ? pExercises.reduce((sum, e) => sum + e.steps, 0) / pExercises.length
-        : 7500;
-
-      // Check-ins count
-      const pCheckIns = checkIns.filter(c => c.participantId === p.id);
-      const checkInCount = pCheckIns.length;
-      const expectedCheckIns = Math.max(1, currentWeek);
-      const consistencyRate = Math.min(100, Math.round((checkInCount / expectedCheckIns) * 100));
-
-      // 100-Point weekly score model breakdown
-      // 1. InBody Improvement (max 30 pts)
-      let inBodyPts = 20; // baseline good faith
-      // BF% reduction: each 0.5% lost = +2 pts (max +8)
-      if (deltaBodyFat < 0) {
-        inBodyPts += Math.min(6, Math.abs(deltaBodyFat) * 2.5);
+      let bmiHealthyStatus: ParticipantScoreSummary['bmiHealthyStatus'] = 'Maintained';
+      if (startBmiDist > 0 && currBmiDist === 0) {
+        bmiHealthyStatus = 'Normalized';
+      } else if (currBmiDist === 0) {
+        bmiHealthyStatus = 'Healthy Range';
+      } else if (bmiNormalizationGain > 0) {
+        bmiHealthyStatus = 'Improved';
+      } else if (bmiNormalizationGain < 0) {
+        bmiHealthyStatus = 'Away from Range';
       }
-      // Muscle gain/maintenance: each 0.2kg gained = +2 pts (max +4)
+
+      // --- Strictly InBody Dial Scoring Criteria (Max 100, Zero non-InBody points) ---
+      // 1. Main Criterion: Highest Body Fat Loss (%) (Max 60 pts)
+      const rawBfScore = bodyFatLossPercent > 0
+        ? 15 + bodyFatLossPercent * 4.5
+        : 15 + bodyFatLossPercent * 2.5;
+      const bodyFatLossScore = Number(Math.min(60, Math.max(0, rawBfScore)).toFixed(1));
+
+      // 2. Supporting Criterion 1: Muscle Mass — increases or maintenance rewarded (Max 15 pts)
+      let rawMuscleScore = 10;
       if (deltaMuscle > 0) {
-        inBodyPts += Math.min(4, deltaMuscle * 8);
+        rawMuscleScore = Math.min(15, 10 + deltaMuscle * 2.5);
       } else if (deltaMuscle >= -0.3) {
-        inBodyPts += 2; // muscle maintained while losing fat is great
+        rawMuscleScore = 10; // muscle preserved while losing fat
+      } else {
+        rawMuscleScore = Math.max(0, 10 + deltaMuscle * 2);
       }
-      // Visceral fat drop: each level dropped = +2 pts
+      const muscleMassScore = Number(rawMuscleScore.toFixed(1));
+
+      // 3. Supporting Criterion 2: Visceral Fat — reductions ideal (Max 10 pts)
+      let rawVisceralScore = 5;
       if (deltaVisceralFat < 0) {
-        inBodyPts += Math.min(4, Math.abs(deltaVisceralFat) * 2);
+        rawVisceralScore = Math.min(10, 5 + Math.abs(deltaVisceralFat) * 2.5);
+      } else if (deltaVisceralFat === 0) {
+        rawVisceralScore = currentVisceralFat <= 9 ? 5 : 3;
+      } else {
+        rawVisceralScore = Math.max(0, 4 - deltaVisceralFat * 2);
       }
-      const inBodyImprovementPoints = Number(Math.min(30, Math.max(10, inBodyPts)).toFixed(1));
+      const visceralFatScore = Number(rawVisceralScore.toFixed(1));
 
-      // 2. Nutrition habits (max 25 pts)
-      const pNutri = nutritionRecords.filter(n => n.participantId === p.id);
-      let nutritionCompliance = 0.8;
-      if (pNutri.length > 0) {
-        const metCount = pNutri.reduce((sum, n) => 
-          sum + (n.proteinGoal ? 1 : 0) + (n.vegetablesFruit ? 1 : 0) + (n.noSugaryDrinks ? 1 : 0) + (n.noLateSnack ? 1 : 0), 0);
-        nutritionCompliance = metCount / (pNutri.length * 4);
+      // 4. Supporting Criterion 3: Body Weight in context with Body Fat & Muscle Mass (Max 7.5 pts)
+      let rawWeightContext = 2.5;
+      if (bodyFatLossPercent > 0 && deltaMuscle >= -0.3) {
+        // Ideal fat loss with muscle preservation or lean gain
+        rawWeightContext = deltaWeight <= 0 ? 7.5 : 6.0;
+      } else if (bodyFatLossPercent > 0 && deltaWeight < 0) {
+        // Fat loss & weight loss with partial muscle drop
+        rawWeightContext = 4.5;
+      } else if (deltaWeight < 0 && bodyFatLossPercent <= 0) {
+        // Weight dropped without fat % reduction
+        rawWeightContext = 1.5;
+      } else if (bodyFatLossPercent < 0 && deltaMuscle < 0) {
+        rawWeightContext = 0;
       }
-      const nutritionHabitPoints = Number((nutritionCompliance * 25).toFixed(1));
+      const weightContextScore = Number(rawWeightContext.toFixed(1));
 
-      // 3. Exercise points (max 20 pts)
-      let exercisePts = 0;
-      if (avgSteps >= 10000) exercisePts += 8;
-      else if (avgSteps >= 7000) exercisePts += 5;
-      else exercisePts += 3;
-
-      if (avgExerciseMinutes >= 45) exercisePts += 8;
-      else if (avgExerciseMinutes >= 30) exercisePts += 6;
-      else exercisePts += 3;
-
-      const hasStrength = pExercises.some(e => e.strength);
-      if (hasStrength) exercisePts += 4;
-      else exercisePts += 2;
-      const exercisePoints = Number(Math.min(20, exercisePts).toFixed(1));
-
-      // 4. Water points (max 10 pts)
-      const waterRate = totalHabitsTracked > 0 ? (waterMetCount / totalHabitsTracked) : 0.85;
-      const waterPoints = Number((waterRate * 10).toFixed(1));
-
-      // 5. Daily consistency (max 10 pts)
-      const dailyConsistencyPoints = Number(Math.min(10, avgDailyHabitScore).toFixed(1));
-
-      // 6. Weekly check-in (max 5 pts)
-      const weeklyCheckInPoints = checkInCount >= currentWeek ? 5 : Math.round((checkInCount / Math.max(1, currentWeek)) * 5);
-
-      const totalWeekPoints = Number(
-        (inBodyImprovementPoints + nutritionHabitPoints + exercisePoints + waterPoints + dailyConsistencyPoints + weeklyCheckInPoints).toFixed(1)
-      );
-
-      // --- 4-Pillar Transformation Score (0-100) ---
-      // 1. Body Composition (40% weight):
-      // Evaluates Fat Loss % + Muscle retention ratio + Visceral reduction
-      let bcScore = 75;
-      if (startBodyFat > 0) {
-        const bfRelativeDrop = ((startBodyFat - currentBodyFat) / startBodyFat) * 100;
-        bcScore += bfRelativeDrop * 1.5;
+      // 5. Supporting Criterion 4: BMI normalization or improvement toward healthy range (Max 7.5 pts)
+      let rawBmiScore = 2.5;
+      if (currBmiDist === 0) {
+        rawBmiScore = 7.5; // Healthy range (18.5-24.9) achieved or maintained
+      } else if (bmiNormalizationGain > 0) {
+        rawBmiScore = Math.min(7.5, 3 + bmiNormalizationGain * 2);
+      } else if (bmiNormalizationGain < 0) {
+        rawBmiScore = Math.max(0, 2 + bmiNormalizationGain * 2);
       }
-      if (deltaMuscle > 0) bcScore += deltaMuscle * 10;
-      if (deltaVisceralFat < 0) bcScore += Math.abs(deltaVisceralFat) * 4;
-      const bodyCompScore = Math.min(100, Math.max(50, Number(bcScore.toFixed(1))));
+      const bmiNormalizationScore = Number(rawBmiScore.toFixed(1));
 
-      // 2. Healthy Habits (30% weight)
-      const habitsScore = Math.min(100, Math.max(40, Number((avgDailyHabitScore * 10).toFixed(1))));
-
-      // 3. Exercise (20% weight)
-      const exerciseScore = Math.min(100, Math.max(40, Number((exercisePoints * 5).toFixed(1))));
-
-      // 4. Consistency (10% weight)
-      const consistencyScore = Math.min(100, Math.max(30, consistencyRate));
-
-      // Final Transformation Score Formula:
-      // Transformation Score = 40% Body Composition + 30% Habits + 20% Exercise + 10% Consistency
-      const transformationScore = Number(
-        (bodyCompScore * 0.40 + habitsScore * 0.30 + exerciseScore * 0.20 + consistencyScore * 0.10).toFixed(1)
+      const supportingCriteriaScore = Number(
+        (muscleMassScore + visceralFatScore + weightContextScore + bmiNormalizationScore).toFixed(1)
       );
+      const inBodyTotalScore = Number((bodyFatLossScore + supportingCriteriaScore).toFixed(1));
 
-      // Overall improvement percentage vs baseline
-      const improvementPercentage = Number(
-        ((Math.abs(deltaBodyFat) / Math.max(1, startBodyFat) * 60) + 
-         (Math.max(0, deltaMuscle) / Math.max(1, startMuscle) * 40)).toFixed(1)
-      );
+      // Overall improvement percentage vs baseline (strictly InBody fat loss + muscle gain)
+      const fatLossPercentBonus = bodyFatLossPercent > 0 ? (bodyFatLossPercent / Math.max(1, startBodyFat) * 60) : 0;
+      const muscleGainPercentBonus = deltaMuscle > 0 ? (deltaMuscle / Math.max(1, startMuscle) * 40) : 0;
+      const improvementPercentage = Number((fatLossPercentBonus + muscleGainPercentBonus).toFixed(1));
+
+      // Check all InBody records logged for this participant (must fill up all 8 weeks: Wk 1 to Wk 8)
+      const uniqueWeeksLogged = Array.from(new Set(pInBody.map(r => r.week)));
+      const completedChallengeWeeks = [1, 2, 3, 4, 5, 6, 7, 8].filter(w => uniqueWeeksLogged.includes(w));
+      const maxWeeksCompleted = completedChallengeWeeks.length;
+      const hasCompleted8Weeks = completedChallengeWeeks.length === 8;
+      const hasBaselineAndFinal = (uniqueWeeksLogged.includes(0) || p.startingBodyFat > 0) && hasCompleted8Weeks;
 
       return {
         participantId: p.id,
@@ -266,27 +268,32 @@ export function calculateChallengeSummaries(
         startFatMass,
         currentFatMass,
         deltaFatMass,
-        inBodyImprovementPoints,
-        nutritionHabitPoints,
-        exercisePoints,
-        waterPoints,
-        dailyConsistencyPoints,
-        weeklyCheckInPoints,
-        totalWeekPoints,
-        bodyCompScore,
-        habitsScore,
-        exerciseScore,
-        consistencyScore,
-        transformationScore,
+        startBMI,
+        currentBMI,
+        deltaBMI,
+        bmiNormalizationGain,
+        bmiHealthyStatus,
+        bodyFatLossPercent,
+        bodyFatRelativeLossPercent,
+        bodyFatLossScore,
+        muscleMassScore,
+        visceralFatScore,
+        weightContextScore,
+        bmiNormalizationScore,
+        supportingCriteriaScore,
+        inBodyTotalScore,
         rank: 1,
         improvementPercentage,
-        checkInCount,
-        consistencyRate,
+        inBodyScansCompleted: pInBody.length,
+        hasBaselineAndFinal,
+        maxWeeksCompleted,
+        hasCompleted8Weeks,
       };
     });
 
-  // Sort by Transformation Score descending to assign ranks
-  summaries.sort((a, b) => b.transformationScore - a.transformationScore);
+  // Official Ranking: Strictly decided by Highest Body Fat Loss (%) as Main Criterion,
+  // with Supporting InBody Criteria as tie-breakers
+  summaries.sort(compareInBodyRank);
   summaries.forEach((s, idx) => {
     s.rank = idx + 1;
   });
@@ -295,89 +302,105 @@ export function calculateChallengeSummaries(
 }
 
 /**
- * Computes the 5 Special Challenge Award Winners based on the challenge criteria:
- * 1. 🥇 Body Transformation Champion (Best overall composite improvement)
- * 2. 💪 Muscle Champion (Greatest improvement/maintenance of skeletal muscle)
- * 3. 🔥 Fat Loss Champion (Greatest drop in body fat % & mass)
- * 4. 📅 Consistency Champion (Best attendance + habit tracking + 100% check-ins)
- * 5. 🚀 Most Improved (Proportional improvement relative to starting baseline)
+ * Computes the 5 Challenge Award Winners strictly from InBody Dial measurements:
+ * 1. 🥇 InBody Challenge Champion (Main Criterion: Highest Body Fat Loss %)
+ * 2. 🔥 Fat Loss Champion (Greatest Pure Fat Mass & Relative Body Fat Reduction)
+ * 3. 💪 Muscle Mass Champion (Greatest Skeletal Muscle Mass Gain & Preservation)
+ * 4. 📉 Visceral Fat & BMI Champion (Greatest Visceral Fat Reduction & BMI Normalization)
+ * 5. ⚖️ Body Recomposition Champion (Best Balanced Supporting InBody Criteria Score)
  */
 export function determineAwardWinners(summaries: ParticipantScoreSummary[]): AwardWinner[] {
   if (summaries.length === 0) return [];
 
-  // 1. Body Transformation Champion -> Highest transformationScore
-  const overallChamp = [...summaries].sort((a, b) => b.transformationScore - a.transformationScore)[0];
+  // 1. InBody Overall Champion -> Main Criterion: Highest Body Fat Loss (%)
+  const overallChamp = [...summaries].sort(compareInBodyRank)[0];
 
-  // 2. Muscle Champion -> Highest deltaMuscle
-  const muscleChamp = [...summaries].sort((a, b) => b.deltaMuscle - a.deltaMuscle)[0];
-
-  // 3. Fat Loss Champion -> Greatest negative deltaBodyFat (lowest number)
-  const fatLossChamp = [...summaries].sort((a, b) => a.deltaBodyFat - b.deltaBodyFat)[0];
-
-  // 4. Consistency Champion -> Highest consistency rate + habit score
-  const consistencyChamp = [...summaries].sort((a, b) => {
-    if (b.consistencyRate !== a.consistencyRate) return b.consistencyRate - a.consistencyRate;
-    return b.habitsScore - a.habitsScore;
+  // 2. Fat Loss Champion -> Greatest Relative Body Fat % Drop (with pure fat mass loss tie-break)
+  const fatLossChamp = [...summaries].sort((a, b) => {
+    if (b.bodyFatRelativeLossPercent !== a.bodyFatRelativeLossPercent) {
+      return b.bodyFatRelativeLossPercent - a.bodyFatRelativeLossPercent;
+    }
+    return a.deltaFatMass - b.deltaFatMass;
   })[0];
 
-  // 5. Most Improved -> Highest relative proportional improvement vs starting baseline
-  const mostImprovedChamp = [...summaries].sort((a, b) => b.improvementPercentage - a.improvementPercentage)[0];
+  // 3. Muscle Mass Champion -> Highest deltaMuscle (increases & preservation rewarded)
+  const muscleChamp = [...summaries].sort((a, b) => {
+    if (b.deltaMuscle !== a.deltaMuscle) return b.deltaMuscle - a.deltaMuscle;
+    return b.bodyFatLossPercent - a.bodyFatLossPercent;
+  })[0];
+
+  // 4. Visceral Fat & BMI Champion -> Greatest Visceral Drop + BMI Normalization score
+  const visceralBmiChamp = [...summaries].sort((a, b) => {
+    const aScore = a.visceralFatScore + a.bmiNormalizationScore;
+    const bScore = b.visceralFatScore + b.bmiNormalizationScore;
+    if (bScore !== aScore) return bScore - aScore;
+    if (a.deltaVisceralFat !== b.deltaVisceralFat) return a.deltaVisceralFat - b.deltaVisceralFat;
+    return b.bmiNormalizationGain - a.bmiNormalizationGain;
+  })[0];
+
+  // 5. Body Recomposition Champion -> Highest Supporting Criteria Score (Muscle + Visceral + Weight Context + BMI)
+  const recompChamp = [...summaries].sort((a, b) => {
+    if (b.supportingCriteriaScore !== a.supportingCriteriaScore) {
+      return b.supportingCriteriaScore - a.supportingCriteriaScore;
+    }
+    return b.bodyFatLossPercent - a.bodyFatLossPercent;
+  })[0];
 
   return [
     {
       award: 'body_transformation_champion',
-      title: 'Body Transformation Champion',
-      subtitle: 'Best Overall Body Composition & Holistic Health Score',
+      title: 'InBody Overall Champion',
+      subtitle: 'Main Criterion: Highest Body Fat Loss (%)',
       iconName: 'Trophy',
       badgeColor: 'from-amber-500 to-yellow-600',
       participantId: overallChamp.participantId,
       participantName: overallChamp.participantName,
-      highlightMetric: `${overallChamp.transformationScore} pts Transformation Score`,
-      description: `Excellence across all 4 pillars with ${overallChamp.deltaBodyFat}% body fat delta and ${overallChamp.deltaMuscle > 0 ? '+' : ''}${overallChamp.deltaMuscle}kg muscle mass!`,
+      highlightMetric: `-${overallChamp.bodyFatLossPercent}% Body Fat (${overallChamp.startBodyFat}% → ${overallChamp.currentBodyFat}%)`,
+      description: `Decided strictly by InBody Dial measurements: led the challenge in Body Fat % reduction with ${overallChamp.deltaMuscle >= 0 ? '+' : ''}${overallChamp.deltaMuscle} kg muscle & BMI ${overallChamp.currentBMI}.`,
+    },
+    {
+      award: 'fat_loss_champion',
+      title: 'Fat Loss Champion',
+      subtitle: 'Greatest Relative Body Fat % & Fat Mass Reduction',
+      iconName: 'Flame',
+      badgeColor: 'from-rose-500 to-orange-600',
+      participantId: fatLossChamp.participantId,
+      participantName: fatLossChamp.participantName,
+      highlightMetric: `${fatLossChamp.bodyFatRelativeLossPercent}% Rel. BF Drop (${fatLossChamp.deltaFatMass} kg fat)`,
+      description: `Achieved ${fatLossChamp.startBodyFat}% → ${fatLossChamp.currentBodyFat}% body fat while transforming overall body composition.`,
     },
     {
       award: 'muscle_champion',
-      title: 'Muscle Champion',
-      subtitle: 'Greatest Skeletal Muscle Mass Improvement & Preservation',
+      title: 'Muscle Mass Champion',
+      subtitle: 'Supporting Criterion: Skeletal Muscle Increase & Maintenance',
       iconName: 'Dumbbell',
       badgeColor: 'from-emerald-500 to-teal-600',
       participantId: muscleChamp.participantId,
       participantName: muscleChamp.participantName,
       highlightMetric: `${muscleChamp.deltaMuscle > 0 ? '+' : ''}${muscleChamp.deltaMuscle} kg Skeletal Muscle`,
-      description: `Maintained high protein intake and consistent resistance workouts to stimulate peak lean tissue growth.`,
+      description: `Top InBody Dial skeletal muscle mass gain (${muscleChamp.startMuscle} → ${muscleChamp.currentMuscle} kg) while driving healthy recomposition.`,
     },
     {
-      award: 'fat_loss_champion',
-      title: 'Fat Loss Champion',
-      subtitle: 'Greatest Reduction in Body Fat % & Visceral Fat Level',
-      iconName: 'Flame',
-      badgeColor: 'from-rose-500 to-orange-600',
-      participantId: fatLossChamp.participantId,
-      participantName: fatLossChamp.participantName,
-      highlightMetric: `${fatLossChamp.deltaBodyFat}% Body Fat (${fatLossChamp.deltaFatMass} kg fat mass)`,
-      description: `Exceptional reduction in total adiposity while protecting lean metabolic rate.`,
-    },
-    {
-      award: 'consistency_champion',
-      title: 'Consistency Champion',
-      subtitle: 'Flawless Daily Habit Tracking & 100% InBody Check-Ins',
-      iconName: 'CalendarCheck',
+      award: 'visceral_bmi_champion',
+      title: 'Visceral Fat & BMI Champion',
+      subtitle: 'Supporting Criteria: Visceral Drop & Healthy BMI Progress',
+      iconName: 'Activity',
       badgeColor: 'from-indigo-500 to-blue-600',
-      participantId: consistencyChamp.participantId,
-      participantName: consistencyChamp.participantName,
-      highlightMetric: `${consistencyChamp.consistencyRate}% Check-In Rate | ${consistencyChamp.habitsScore}/100 Habits`,
-      description: `Never missed a Sunday morning InBody measurement or daily water & nutrition check-off.`,
+      participantId: visceralBmiChamp.participantId,
+      participantName: visceralBmiChamp.participantName,
+      highlightMetric: `Visc ${visceralBmiChamp.deltaVisceralFat > 0 ? `+${visceralBmiChamp.deltaVisceralFat}` : visceralBmiChamp.deltaVisceralFat} lvl | BMI ${visceralBmiChamp.startBMI} → ${visceralBmiChamp.currentBMI}`,
+      description: `Outstanding internal visceral fat reduction and BMI progress (${visceralBmiChamp.bmiHealthyStatus}) measured on the InBody Dial.`,
     },
     {
       award: 'most_improved',
-      title: 'Most Improved Participant',
-      subtitle: 'Greatest Proportional Progress Relative to Starting Baseline',
+      title: 'Balanced Recomposition Champion',
+      subtitle: 'Supporting Criteria: Muscle, Visceral, Weight & BMI Balance',
       iconName: 'Rocket',
       badgeColor: 'from-purple-500 to-violet-600',
-      participantId: mostImprovedChamp.participantId,
-      participantName: mostImprovedChamp.participantName,
-      highlightMetric: `+${mostImprovedChamp.improvementPercentage}% Proportional Baseline Jump`,
-      description: `Proved that true transformation is about personal progress and breaking previous barriers.`,
+      participantId: recompChamp.participantId,
+      participantName: recompChamp.participantName,
+      highlightMetric: `${recompChamp.supportingCriteriaScore}/40 Supporting InBody Score`,
+      description: `Top balanced InBody progression across muscle (${recompChamp.deltaMuscle >= 0 ? '+' : ''}${recompChamp.deltaMuscle} kg), visceral (${recompChamp.deltaVisceralFat}), weight (${recompChamp.deltaWeight} kg), and BMI (${recompChamp.currentBMI}).`,
     },
   ];
 }

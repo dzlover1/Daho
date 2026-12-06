@@ -132,8 +132,11 @@ export const ProgressChartsTab: React.FC<ProgressChartsTabProps> = ({
 
             <div className="flex items-center gap-4">
               <div className="text-right">
-                <div className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Transformation Score</div>
-                <div className="text-xl font-black text-amber-700">{participantSummary.transformationScore} pts</div>
+                <div className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">BF% Loss (Main) / InBody Score</div>
+                <div className="text-xl font-black text-amber-700">
+                  {participantSummary.bodyFatLossPercent > 0 ? `-${participantSummary.bodyFatLossPercent}%` : `+${Math.abs(participantSummary.bodyFatLossPercent)}%`}
+                  <span className="text-xs font-bold text-slate-500 ml-2">({participantSummary.inBodyTotalScore}/100)</span>
+                </div>
               </div>
             </div>
           </div>
